@@ -78,8 +78,11 @@ dialog .s{background:none;border:1px solid var(--line);color:var(--ink);border-r
 <dialog id="cfg">
   <b>BD Brain — Settings</b>
   <p id="kbInfo" style="font-size:13px;color:var(--mute)"></p>
+  <p id="gInfo" style="font-size:13px;color:var(--mute)">☁ Drive: সংযুক্ত নয়</p>
   <input type="file" id="kbFile" accept=".json,application/json" hidden>
   <div class="r">
+    <button class="p" id="gSync">☁ Drive Sync</button>
+    <button class="s" id="gPush">☁ Drive-এ জোর করে সেভ</button>
     <button class="p" id="kbFileImp">Import Knowledge</button>
     <button class="s" id="kbExp">Export Knowledge</button>
     <button class="s" id="kbCopyUnknown">Copy Unknown Knowledge</button>
@@ -264,6 +267,7 @@ function mergeKnowledgeJson(rawJson) {
 
 $('cfgBtn').onclick = () => {
   refreshKbInfo();
+  gLoad().catch(() => {});
   $('cfg').showModal();
 };
 
@@ -327,6 +331,67 @@ function add(cls, text) {
 const sys = t => add('e', t);
 
 
+/* ===== Google Drive sync (appDataFolder) ===== */
+const GCID = '520227933898-2n0r6r5rlcejbcg9feuubov345hccd9g.apps.googleusercontent.com';
+const GSCOPE = 'https://www.googleapis.com/auth/drive.appdata', GNAME = 'bd_brain.json';
+let gTok = null, gExp = 0, gBusy = false, gTimer = null;
+const gSet = m => { const e = $('gInfo'); if (e) e.textContent = '☁ ' + m; };
+function gLoad() {
+  return new Promise((res, rej) => {
+    if (window.google?.accounts?.oauth2) return res();
+    const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = res; s.onerror = () => rej(new Error('Google স্ক্রিপ্ট লোড হয়নি (ইন্টারনেট দেখুন)'));
+    document.head.appendChild(s);
+  });
+}
+async function gAuth() {
+  if (gTok && Date.now() < gExp - 60000) return gTok;
+  await gLoad();
+  return new Promise((res, rej) => {
+    google.accounts.oauth2.initTokenClient({
+      client_id: GCID, scope: GSCOPE,
+      callback: r => { if (r.error) return rej(new Error(r.error)); gTok = r.access_token; gExp = Date.now() + (r.expires_in || 3600) * 1000; res(gTok); },
+      error_callback: e => rej(new Error(e.type || 'লগইন বাতিল'))
+    }).requestAccessToken();
+  });
+}
+async function gApi(url, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + gTok } });
+  if (!r.ok) { if (r.status === 401) gTok = null; throw new Error('Drive error ' + r.status); }
+  return r;
+}
+async function gFind() {
+  const q = encodeURIComponent(`name='${GNAME}'`);
+  const j = await (await gApi(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)`)).json();
+  return j.files?.[0]?.id || null;
+}
+function gBody() { const d = { ...KB }; delete d.unknown; return JSON.stringify(d); }
+async function gPut(id) {
+  if (id) return gApi(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: gBody() });
+  const b = 'bdbrainbnd', meta = JSON.stringify({ name: GNAME, parents: ['appDataFolder'] });
+  return gApi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+    method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b },
+    body: `--${b}\r\nContent-Type: application/json\r\n\r\n${meta}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${gBody()}\r\n--${b}--`
+  });
+}
+async function gSync(push) {
+  if (gBusy) return; gBusy = true;
+  try {
+    gSet('লগইন…'); await gAuth(); gSet('Drive দেখছি…');
+    const id = await gFind();
+    if (id && !push) {
+      const remote = await (await gApi(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
+      deepMerge(KB, remote); saveKB(); renderChips(); refreshKbInfo();
+    }
+    await gPut(id);
+    gSet('সিঙ্ক হয়েছে ✓ ' + new Date().toLocaleTimeString('bn-BD'));
+  } catch (e) { gSet('ব্যর্থ: ' + e.message); }
+  gBusy = false;
+}
+function gSched() { if (gBusy || !gTok || Date.now() > gExp - 60000) return; clearTimeout(gTimer); gTimer = setTimeout(() => gSync(false), 5000); }
+$('gSync').onclick = () => gSync(false);
+$('gPush').onclick = () => { if (confirm('Drive-এর ডেটা এই ফোনের ডেটা দিয়ে বদলে দেব?')) gSync(true); };
+
 /* BRAIN-START */
 /* BD Brain: App-command vocabulary is read from saved knowledge (KB). General skills (memory, calculator, date/time) are built in. */
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -340,7 +405,7 @@ function deepMerge(t, s) {
 }
 let KB = { mem: {}, words: {}, aliases: {}, unknown: [], vocab: {}, fields: {}, head: {}, nums: {}, rx: {}, yes: {}, no: {}, msgs: {}, help: {}, scripts: {}, chips: [] }, pending = null;
 try { deepMerge(KB, JSON.parse(localStorage.getItem('cb_kb') || '{}')); } catch (_) {}
-const saveKB = () => { try { localStorage.setItem('cb_kb', JSON.stringify(KB)); } catch (_) {} };
+const saveKB = () => { try { localStorage.setItem('cb_kb', JSON.stringify(KB)); } catch (_) {} gSched(); };
 
 const V = k => KB.vocab[k] || '';
 const has = (t, k) => V(k).split(' ').some(x => x && t.includes(x));
