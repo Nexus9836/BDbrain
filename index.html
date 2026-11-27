@@ -79,8 +79,10 @@ dialog .s{background:none;border:1px solid var(--line);color:var(--ink);border-r
   <b>BD Brain — Settings</b>
   <p id="kbInfo" style="font-size:13px;color:var(--mute)"></p>
   <p id="gInfo" style="font-size:13px;color:var(--mute)">☁ Drive: সংযুক্ত নয়</p>
+  <textarea id="kbPasteTxt" rows="4" placeholder="এখানে টেক্সট বা JSON পেস্ট করে শেখান (যেমন: রহিম = কাটার বা পুরো টেক্সট ফাইল পেস্ট করুন)..." style="width:100%;margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:13px;background:var(--bg);color:var(--ink);resize:vertical"></textarea>
   <input type="file" id="kbFile" accept=".json,application/json" hidden>
   <div class="r">
+    <button class="p" id="kbPasteImp">Learn from Text</button>
     <button class="p" id="gSync">☁ Drive Sync</button>
     <button class="s" id="gPush">☁ Drive-এ জোর করে সেভ</button>
     <button class="p" id="kbFileImp">Import Knowledge</button>
@@ -269,6 +271,46 @@ $('cfgBtn').onclick = () => {
   refreshKbInfo();
   gLoad().catch(() => {});
   $('cfg').showModal();
+};
+
+/* Learn from Pasted Text / JSON */
+$('kbPasteImp').onclick = () => {
+  const raw = $('kbPasteTxt').value.trim();
+  if (!raw) {
+    refreshKbInfo('আগে টেক্সট বক্সে কিছু পেস্ট করুন।');
+    return;
+  }
+  if (raw.startsWith('{')) {
+    try {
+      mergeKnowledgeJson(raw);
+      $('kbPasteTxt').value = '';
+      return;
+    } catch (_) {}
+  }
+  let count = 0;
+  for (const ln of raw.split(/\n+/)) {
+    const line = ln.trim();
+    if (!line) continue;
+    const mm = line.match(/^\s*(.+?)(?:\s*=\s*|\s*[:：]\s*|\s+(?:হলো|হল|মানে|is|means)\s+)(.+)$/i);
+    if (mm) {
+      const k = bdLearn(mm[1], mm[2]);
+      if (k) count++;
+    } else if (line.length >= 2) {
+      const k = norm(line);
+      if (k.length >= 2) {
+        KB.mem[k] = line;
+        count++;
+      }
+    }
+  }
+  if (count > 0) {
+    saveKB();
+    renderChips();
+    $('kbPasteTxt').value = '';
+    refreshKbInfo(`${count}টি নতুন তথ্য শেখা হয়েছে ✓`);
+  } else {
+    refreshKbInfo('শেখার মতো সঠিক তথ্য পাওয়া যায়নি।');
+  }
 };
 
 /* Import Knowledge (File Picker) */
