@@ -257,11 +257,32 @@ function refreshKbInfo(msg) {
     `Facts: ${Object.keys(KB.mem).length}, Vocabulary groups: ${Object.keys(KB.vocab).length}, Learned words: ${Object.keys(KB.words).length}, Learned commands: ${Object.keys(KB.aliases).length}, Unknown phrases: ${KB.unknown.length}`;
 }
 
+function pruneKnownFromUnknown(learnedKeys = []) {
+  const memKeys = new Set(Object.keys(KB.mem || {}).map(k => norm(k)));
+  const aliasKeys = new Set(Object.keys(KB.aliases || {}).map(k => norm(k)));
+  const wordKeys = new Set(Object.keys(KB.words || {}).map(k => norm(k)));
+  const explicitKeys = new Set(learnedKeys.filter(Boolean).map(k => norm(k)));
+  KB.unknown = (KB.unknown || []).filter(u => {
+    const nt = norm(u?.t || '');
+    if (!nt) return false;
+    if (explicitKeys.has(nt) || memKeys.has(nt) || aliasKeys.has(nt) || wordKeys.has(nt)) return false;
+    for (const mk of memKeys) {
+      if (mk && mk.length >= 2 && nt.includes(mk)) return false;
+    }
+    return true;
+  });
+}
+
 function mergeKnowledgeJson(rawJson) {
   const k = JSON.parse(rawJson), unk = k.unknown;
   delete k.unknown;
   deepMerge(KB, k);
   if (Array.isArray(unk)) KB.unknown = [...KB.unknown, ...unk].slice(-3000);
+  pruneKnownFromUnknown([
+    ...Object.keys(k.mem || {}),
+    ...Object.keys(k.aliases || {}),
+    ...Object.keys(k.words || {})
+  ]);
   saveKB();
   renderChips();
   refreshKbInfo('Knowledge imported ✓');
@@ -288,22 +309,25 @@ $('kbPasteImp').onclick = () => {
     } catch (_) {}
   }
   let count = 0;
+  const learnedList = [];
   for (const ln of raw.split(/\n+/)) {
     const line = ln.trim();
     if (!line) continue;
     const mm = line.match(/^\s*(.+?)(?:\s*=\s*|\s*[:：]\s*|\s+(?:হলো|হল|মানে|is|means)\s+)(.+)$/i);
     if (mm) {
       const k = bdLearn(mm[1], mm[2]);
-      if (k) count++;
+      if (k) { count++; learnedList.push(k); }
     } else if (line.length >= 2) {
       const k = norm(line);
       if (k.length >= 2) {
         KB.mem[k] = line;
         count++;
+        learnedList.push(k);
       }
     }
   }
   if (count > 0) {
+    pruneKnownFromUnknown(learnedList);
     saveKB();
     renderChips();
     $('kbPasteTxt').value = '';
