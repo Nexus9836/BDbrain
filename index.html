@@ -582,11 +582,9 @@ function pick(t, list) {
   return bs >= 0.5 ? best : null;
 }
 
-let teachQ = null;
 const DEF = {
   needApp: 'App ফাইল লোড নেই। App ট্যাবে ফাইল সিলেক্ট করুন।',
-  unknown: 'এটা এখনো শিখিনি।',
-  teachAsk: '\n\nএর উত্তর কী হবে? এখনই লিখে পাঠান, আমি শিখে রাখব।\n(শেখাতে না চাইলে \"থাক\" লিখুন)',
+  unknown: 'এটা এখনো শিখিনি। Unknown Knowledge-এ জমা রাখা হয়েছে।',
   yesNo: '{q}\n(হ্যাঁ / না)',
   greeting: 'আমি BD Brain। শেখালে শিখি, মনে রাখি, হিসাবও করি।\nউদাহরণ: মনে রাখো: রহিম = আমার কাটার\nতারপর শুধু "রহিম" লিখে দেখুন।'
 };
@@ -637,15 +635,7 @@ async function think(raw) {
   const T = raw.trim(), lang = detectLang(T);
   let m;
   const bx = bdExplicit(T);
-  if (bx) { teachQ = null; return bx; }
-  if (teachQ) {
-    const tq = teachQ; teachQ = null;
-    if (Date.now() - tq.at < 120000) {
-      if (/^(থাক|থাকুক|বাদ|cancel|skip)$/i.test(T)) return 'ঠিক আছে, শিখলাম না।';
-      const k = bdLearn(tq.q, T);
-      if (k) { saveKB(); return '✓ শিখলাম: ' + k + ' = ' + KB.mem[k] + '\nভুল হলে লিখুন: ভুলে যাও ' + k; }
-    }
-  }
+  if (bx) return bx;
   const rt = (k, tail) => { const p = rxs(k, ''); return p ? T.match(new RegExp(`^(?:${p})${tail}`, 'i')) : null; };
   if ((m = rt('teachWord', `\\s*[:：]?\\s*(.+?)\\s*(?:${rxs('means')})\\s*(.+)$`))) {
     if (!base(m[1])) return mt(lang, 'unknown');
@@ -680,8 +670,7 @@ async function one(p, d, lang) {
   const askYes = (q, f) => { pending = { fn: f, lang, at: Date.now() }; return M('yesNo', { q }); };
   const unk = () => {
     if (!KB.unknown.some(u => u.t === p)) { KB.unknown.push({ t: p, at: new Date().toISOString().slice(0, 10) }); KB.unknown = KB.unknown.slice(-3000); saveKB(); }
-    if (p.length <= 80 && norm(p).length >= 2) teachQ = { q: p, at: Date.now() };
-    return M('unknown') + DEF.teachAsk;
+    return M('unknown');
   };
 
   if (pending) {
