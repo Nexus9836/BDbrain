@@ -484,9 +484,11 @@ function pick(t, list) {
   return bs >= 0.5 ? best : null;
 }
 
+let teachQ = null;
 const DEF = {
   needApp: 'App ফাইল লোড নেই। App ট্যাবে ফাইল সিলেক্ট করুন।',
-  unknown: 'এটা এখনো শিখিনি। শেখাতে লিখুন:\nমনে রাখো: প্রশ্ন = উত্তর',
+  unknown: 'এটা এখনো শিখিনি।',
+  teachAsk: '\n\nএর উত্তর কী হবে? এখনই লিখে পাঠান, আমি শিখে রাখব।\n(শেখাতে না চাইলে \"থাক\" লিখুন)',
   yesNo: '{q}\n(হ্যাঁ / না)',
   greeting: 'আমি BD Brain। শেখালে শিখি, মনে রাখি, হিসাবও করি।\nউদাহরণ: মনে রাখো: রহিম = আমার কাটার\nতারপর শুধু "রহিম" লিখে দেখুন।'
 };
@@ -497,14 +499,26 @@ function bdMath(s) {
   if (!/^[\d+\-*/().%]+$/.test(e) || !/\d/.test(e) || !/[+\-*/%]/.test(e.replace(/^-/, '')) || /\/\/|\/\*|\*\*\*/.test(e)) return null;
   try { const r = Function('"use strict";return(' + e + ')')(); return Number.isFinite(r) ? +r.toFixed(6) : null; } catch (_) { return null; }
 }
+function bdLearn(k, v) {
+  k = norm(k); v = String(v).trim();
+  if (k.length < 2 || !v) return false;
+  KB.mem[k] = v; return k;
+}
 function bdExplicit(T) {
   let m;
   if ((m = T.match(/^(?:calc|হিসাব|হিসেব|কত|=)\s*[:：]?\s*(.+)$/i))) { const r = bdMath(m[1]); if (r !== null) return '= ' + r; }
-  if ((m = T.match(/^(?:remember|মনে রাখো|মনে রাখ|জেনে রাখো|শিখে রাখো)\s*[:：]?\s*(.+?)(?:\s*=\s*|\s+(?:হলো|হল|মানে|is|means)\s+)(.+)$/i))) {
-    const k = norm(m[1]);
-    if (k.length < 2) return 'কী মনে রাখব বুঝিনি। লিখুন: মনে রাখো: প্রশ্ন = উত্তর';
-    KB.mem[k] = m[2].trim(); saveKB();
-    return '✓ মনে রাখলাম: ' + k + ' = ' + KB.mem[k];
+  if ((m = T.match(/^(?:remember|মনে রাখো|মনে রাখ|জেনে রাখো|শিখে রাখো)\s*[:：]?\s*([\s\S]+)$/i))) {
+    const done = [];
+    for (const ln of m[1].split(/\n+/)) {
+      const mm = ln.match(/^\s*(.+?)(?:\s*=\s*|\s+(?:হলো|হল|মানে|is|means)\s+)(.+)$/i);
+      const k = mm && bdLearn(mm[1], mm[2]); if (k) done.push(k);
+    }
+    if (!done.length) return 'কী মনে রাখব বুঝিনি। লিখুন: মনে রাখো: প্রশ্ন = উত্তর\n(একসাথে অনেকগুলো শেখাতে প্রতি লাইনে একটা করে লিখুন)';
+    saveKB();
+    return done.length === 1 ? '✓ মনে রাখলাম: ' + done[0] + ' = ' + KB.mem[done[0]] : '✓ ' + done.length + 'টি মনে রাখলাম: ' + done.join(', ');
+  }
+  if ((m = T.match(/^(?:forget|ভুলে যাও|ভুলে যাও)\s*[:：]?\s*(.+)$/i)) && KB.mem[norm(m[1])] !== undefined) {
+    delete KB.mem[norm(m[1])]; saveKB(); return '✓ ভুলে গেলাম: ' + norm(m[1]);
   }
   if (/^(?:memory|facts|মেমরি|কি কি জানো|কী কী জানো)\s*$/i.test(T)) {
     const ks = Object.keys(KB.mem);
@@ -524,7 +538,16 @@ function bdRecall(t, raw) {
 async function think(raw) {
   const T = raw.trim(), lang = detectLang(T);
   let m;
-  const bx = bdExplicit(T); if (bx) return bx;
+  const bx = bdExplicit(T);
+  if (bx) { teachQ = null; return bx; }
+  if (teachQ) {
+    const tq = teachQ; teachQ = null;
+    if (Date.now() - tq.at < 120000) {
+      if (/^(থাক|থাকুক|বাদ|cancel|skip)$/i.test(T)) return 'ঠিক আছে, শিখলাম না।';
+      const k = bdLearn(tq.q, T);
+      if (k) { saveKB(); return '✓ শিখলাম: ' + k + ' = ' + KB.mem[k] + '\nভুল হলে লিখুন: ভুলে যাও ' + k; }
+    }
+  }
   const rt = (k, tail) => { const p = rxs(k, ''); return p ? T.match(new RegExp(`^(?:${p})${tail}`, 'i')) : null; };
   if ((m = rt('teachWord', `\\s*[:：]?\\s*(.+?)\\s*(?:${rxs('means')})\\s*(.+)$`))) {
     if (!base(m[1])) return mt(lang, 'unknown');
@@ -559,7 +582,8 @@ async function one(p, d, lang) {
   const askYes = (q, f) => { pending = { fn: f, lang, at: Date.now() }; return M('yesNo', { q }); };
   const unk = () => {
     if (!KB.unknown.some(u => u.t === p)) { KB.unknown.push({ t: p, at: new Date().toISOString().slice(0, 10) }); KB.unknown = KB.unknown.slice(-3000); saveKB(); }
-    return M('unknown');
+    if (p.length <= 80 && norm(p).length >= 2) teachQ = { q: p, at: Date.now() };
+    return M('unknown') + DEF.teachAsk;
   };
 
   if (pending) {
