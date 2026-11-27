@@ -400,8 +400,30 @@ const sys = t => add('e', t);
 /* ===== Google Drive sync (appDataFolder) ===== */
 const GCID = '520227933898-2n0r6r5rlcejbcg9feuubov345hccd9g.apps.googleusercontent.com';
 const GSCOPE = 'https://www.googleapis.com/auth/drive.appdata', GNAME = 'bd_brain.json';
+const GTOK_KEY = 'bd_drive_tok';
 let gTok = null, gExp = 0, gBusy = false, gTimer = null;
 const gSet = m => { const e = $('gInfo'); if (e) e.textContent = '☁ ' + m; };
+function loadSavedTok() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GTOK_KEY) || 'null');
+    if (raw && raw.tok && raw.exp && Date.now() < raw.exp - 60000) {
+      gTok = raw.tok;
+      gExp = raw.exp;
+    }
+  } catch (_) {}
+}
+function saveTok(tok, exp) {
+  gTok = tok;
+  gExp = exp;
+  try { localStorage.setItem(GTOK_KEY, JSON.stringify({ tok, exp })); } catch (_) {}
+}
+function clearTok() {
+  gTok = null;
+  gExp = 0;
+  try { localStorage.removeItem(GTOK_KEY); } catch (_) {}
+}
+loadSavedTok();
+
 function gLoad() {
   return new Promise((res, rej) => {
     if (window.google?.accounts?.oauth2) return res();
@@ -410,20 +432,26 @@ function gLoad() {
     document.head.appendChild(s);
   });
 }
-async function gAuth() {
+async function gAuth(silent = false) {
   if (gTok && Date.now() < gExp - 60000) return gTok;
   await gLoad();
   return new Promise((res, rej) => {
-    google.accounts.oauth2.initTokenClient({
+    const client = google.accounts.oauth2.initTokenClient({
       client_id: GCID, scope: GSCOPE,
-      callback: r => { if (r.error) return rej(new Error(r.error)); gTok = r.access_token; gExp = Date.now() + (r.expires_in || 3600) * 1000; res(gTok); },
+      callback: r => {
+        if (r.error) return rej(new Error(r.error));
+        const expAt = Date.now() + (r.expires_in || 3600) * 1000;
+        saveTok(r.access_token, expAt);
+        res(gTok);
+      },
       error_callback: e => rej(new Error(e.type || 'লগইন বাতিল'))
-    }).requestAccessToken();
+    });
+    client.requestAccessToken({ prompt: silent ? 'none' : '' });
   });
 }
 async function gApi(url, opt = {}) {
   const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + gTok } });
-  if (!r.ok) { if (r.status === 401) gTok = null; throw new Error('Drive error ' + r.status); }
+  if (!r.ok) { if (r.status === 401) clearTok(); throw new Error('Drive error ' + r.status); }
   return r;
 }
 async function gFind() {
@@ -440,23 +468,27 @@ async function gPut(id) {
     body: `--${b}\r\nContent-Type: application/json\r\n\r\n${meta}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${gBody()}\r\n--${b}--`
   });
 }
-async function gSync(push) {
+async function gSync(push, silent = false) {
   if (gBusy) return; gBusy = true;
   try {
-    gSet('লগইন…'); await gAuth(); gSet('Drive দেখছি…');
+    gSet('লগইন…'); await gAuth(silent); gSet('Drive দেখছি…');
     const id = await gFind();
     if (id && !push) {
       const remote = await (await gApi(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
       deepMerge(KB, remote); saveKB(); renderChips(); refreshKbInfo();
     }
     await gPut(id);
+    localStorage.setItem('bd_drive_on', '1');
     gSet('সিঙ্ক হয়েছে ✓ ' + new Date().toLocaleTimeString('bn-BD'));
-  } catch (e) { gSet('ব্যর্থ: ' + e.message); }
+  } catch (e) {
+    if (!silent) gSet('ব্যর্থ: ' + e.message);
+    else gSet('Drive সংযুক্ত নয় (সিঙ্ক চাপুন)');
+  }
   gBusy = false;
 }
-function gSched() { if (gBusy || !gTok || Date.now() > gExp - 60000) return; clearTimeout(gTimer); gTimer = setTimeout(() => gSync(false), 5000); }
-$('gSync').onclick = () => gSync(false);
-$('gPush').onclick = () => { if (confirm('Drive-এর ডেটা এই ফোনের ডেটা দিয়ে বদলে দেব?')) gSync(true); };
+function gSched() { if (gBusy || !gTok || Date.now() > gExp - 60000) return; clearTimeout(gTimer); gTimer = setTimeout(() => gSync(false, true), 5000); }
+$('gSync').onclick = () => gSync(false, false);
+$('gPush').onclick = () => { if (confirm('Drive-এর ডেটা এই ফোনের ডেটা দিয়ে বদলে দেব?')) gSync(true, false); };
 
 /* BRAIN-START */
 /* BD Brain: App-command vocabulary is read from saved knowledge (KB). General skills (memory, calculator, date/time) are built in. */
@@ -804,6 +836,9 @@ function renderChips() {
   const h = await idbGet();
   if (h) mount(h);
   else setTab('brain');
+  if (localStorage.getItem('bd_drive_on') === '1') {
+    gSync(false, true);
+  }
 })();
 </script>
 </body>
