@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BD Brain</title>
+<style>
+:root{--bg:#eef2f0;--card:#fff;--ink:#14201c;--mute:#5d6e68;--line:#d3dcd8;--acc:#1b6e53;--acc-ink:#fff;--user:#1b6e53;--ai:#fff;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#101715;--card:#18221f;--ink:#e6efeb;--mute:#93a59e;--line:#2b3a35;--acc:#3fb58d;--acc-ink:#07120e;--user:#245c49;--ai:#1d2a26}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--card)}
+header h1{font-size:16px;margin:0;flex:1;font-weight:700}
+.dot{width:9px;height:9px;border-radius:50%;background:#c0392b}.dot.ok{background:var(--acc)}
+.tabs{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.tabs button{border:0;background:none;color:var(--mute);padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
+.tabs button.on{background:var(--acc);color:var(--acc-ink);font-weight:600}
+.ib{border:1px solid var(--line);background:none;color:var(--ink);border-radius:8px;width:34px;height:34px;font-size:16px;cursor:pointer}
+main{flex:1;display:flex;min-height:0;position:relative}
+section{display:none;flex:1;min-width:0;flex-direction:column}
+section.on{display:flex}
+#appPane{background:var(--bg);position:relative}
+iframe{flex:1;width:100%;border:0;background:#fff}
+@media(min-width:900px){.tabs{display:none}section{display:flex}#chatPane{flex:0 0 400px;border-right:1px solid var(--line)}}
+#msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:88%;padding:8px 12px;border-radius:12px;white-space:pre-wrap;word-break:break-word}
+.m.u{align-self:flex-end;background:var(--user);color:#fff;border-bottom-right-radius:3px}
+.m.a{align-self:flex-start;background:var(--ai);border:1px solid var(--line);border-bottom-left-radius:3px}
+.m.e{align-self:center;color:#c0392b;font-size:13px;border:1px dashed #c0392b}
+.chips{display:flex;gap:6px;padding:0 12px 6px;overflow-x:auto}
+.chips button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}
+.bar{display:flex;gap:6px;padding:8px 12px;border-top:1px solid var(--line);background:var(--card);align-items:flex-end}
+.bar textarea{flex:1;resize:none;max-height:110px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;background:var(--bg);color:var(--ink)}
+.bar button{height:40px;min-width:40px;border:0;border-radius:10px;background:var(--acc);color:var(--acc-ink);font-size:16px;cursor:pointer}
+.bar button:disabled{opacity:.5;cursor:not-allowed}
+#appToast{position:fixed;left:12px;right:12px;bottom:68px;max-width:560px;margin:0 auto;background:var(--card);color:var(--ink);border:1px solid var(--acc);border-radius:12px;padding:10px 14px;box-shadow:0 6px 20px rgba(0,0,0,.22);z-index:20;white-space:pre-wrap;font-size:13px;display:none}
+#appToast.show{display:block}
+.load{margin:auto;max-width:360px;padding:24px;text-align:center}
+.load button,dialog button.p{background:var(--acc);color:var(--acc-ink);border:0;border-radius:10px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);width:min(92vw,420px);padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog .r{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+dialog .s{background:none;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:8px 12px;font:inherit;font-size:13px;cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span><h1>BD Brain</h1>
+  <div class="tabs"><button id="tBrain" class="on">Brain</button><button id="tApp">App</button></div>
+  <button class="ib" id="cfgBtn" aria-label="Settings">⚙</button>
+</header>
+<main>
+  <section id="chatPane" class="on">
+    <div id="msgs"></div>
+    <div class="chips" id="chips"></div>
+    <div class="bar">
+      <textarea id="inp" rows="1" placeholder="লিখুন… যেমন: মনে রাখো: রহিম = কাটার"></textarea>
+      <button id="send" aria-label="Send">➤</button>
+    </div>
+  </section>
+  <section id="appPane">
+    <div class="load" id="load">
+      <p>অ্যাপ HTML ফাইল দিন (ঐচ্ছিক — ফাইল ছাড়াও BD Brain শিখতে পারে)। একবার দিলে এই ব্রাউজারে সেভ থাকবে।</p>
+      <button id="pickBtn">Select HTML File</button>
+      <input type="file" id="file" accept=".html,.htm" hidden>
+    </div>
+    <iframe id="frame" hidden title="App"></iframe>
+    <div id="appToast"></div>
+    <div class="bar" id="appBar" hidden>
+      <textarea id="appInp" rows="1" placeholder="Command AI directly on App…"></textarea>
+      <button id="appSend" aria-label="Send on App">➤</button>
+    </div>
+  </section>
+</main>
+
+<dialog id="cfg">
+  <b>BD Brain — Settings</b>
+  <p id="kbInfo" style="font-size:13px;color:var(--mute)"></p>
+  <input type="file" id="kbFile" accept=".json,application/json" hidden>
+  <div class="r">
+    <button class="p" id="kbFileImp">Import Knowledge</button>
+    <button class="s" id="kbExp">Export Knowledge</button>
+    <button class="s" id="kbCopyUnknown">Copy Unknown Knowledge</button>
+    <button class="s" id="swap">Change App File</button>
+    <button class="s" id="clr">Clear Chat</button>
+    <button class="s" id="closeCfg">Close</button>
+  </div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const frame = $('frame'), msgs = $('msgs'), inp = $('inp'), appInp = $('appInp'), appToast = $('appToast');
+let toastTimer = null;
+
+function showToast(text) {
+  appToast.textContent = text;
+  appToast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => appToast.classList.remove('show'), 5000);
+}
+
+/* ---------- Challan App Loader (IndexedDB) ---------- */
+const idb = () => new Promise((res, rej) => {
+  const r = indexedDB.open('challan_ai', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('k');
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+async function idbGet() {
+  try {
+    const d = await idb();
+    return await new Promise(r => {
+      const q = d.transaction('k').objectStore('k').get('html');
+      q.onsuccess = () => r(q.result);
+      q.onerror = () => r(null);
+    });
+  } catch (_) { return null; }
+}
+async function idbSet(v) {
+  try {
+    const d = await idb();
+    d.transaction('k', 'readwrite').objectStore('k').put(v, 'html');
+  } catch (_) {}
+}
+
+function helpers() {
+  window.__alerts = [];
+  window.alert = m => { window.__alerts.push(String(m)); };
+  const g = id => { const e = document.getElementById(id); return e ? (e.type === 'checkbox' ? e.checked : e.value) : undefined; };
+  const t = id => { const e = document.getElementById(id); return e ? e.innerText.trim() : ''; };
+  const fire = (e, ev) => e.dispatchEvent(new Event(ev, { bubbles: true }));
+  window.A = {
+    set(id, v) {
+      const e = document.getElementById(id);
+      if (!e) throw new Error('Element not found: ' + id);
+      if (e.type === 'checkbox') e.checked = !!v; else e.value = v;
+      fire(e, 'input'); fire(e, 'change');
+      return e.value;
+    },
+    rows() { return [...document.querySelectorAll('#itemRows tr')]; },
+    row(i) {
+      const r = A.rows()[i]; if (!r) return null;
+      const o = { i };
+      r.querySelectorAll('input').forEach(e => {
+        const m = e.className.match(/row-([a-z0-9]+)/);
+        const td = e.closest('td');
+        if (m && !(td && td.classList.contains('hidden'))) o[m[1]] = e.value;
+      });
+      ['total', 'bcons', 'tcons'].forEach(k => {
+        const x = r.querySelector('.row-' + k);
+        if (x) o[k] = x.innerText.trim();
+      });
+      return o;
+    },
+    addRows(n = 1) { for (let i = 0; i < n; i++) addRow(); return A.rows().length; },
+    setRow(i, o) {
+      while (A.rows().length <= i) addRow();
+      const r = A.rows()[i];
+      for (const k in o) {
+        const e = r.querySelector('input.row-' + k);
+        if (!e) throw new Error('Column not found: ' + k);
+        e.value = o[k];
+        fire(e, 'input');
+      }
+      calculateTotals();
+      return A.row(i);
+    },
+    delRow(i) {
+      const b = A.rows()[i]?.querySelector('button[onclick^="deleteRow"]');
+      if (!b) throw new Error('Row not found');
+      b.click();
+      return A.rows().length;
+    },
+    history(n = 5) {
+      return historyData.map((h, idx) => ({
+        idx, quality: h.quality, time: h.timestamp, cutter: h.cutter,
+        lot: h.lotNo, slips: h.totalSlips, weight: h.totalWeight, rows: (h.items || []).length
+      })).slice(-n);
+    },
+    src(name) { return String(window[name] ?? eval(name)).slice(0, 3500); },
+    state() {
+      const rows = A.rows();
+      return {
+        quality: g('globalQuality'), qualities: Object.keys(qualityData),
+        cutter: getCutter(), cutters: cutterList, lot: getLot(), lots: Object.keys(lotData),
+        remarks: g('qualityRemarksInput'), stdCons: g('consumptionInput'), stdGsm: g('gsmInput'),
+        fabricGsm: g('fabricGsmInput'), wastageWt: g('globalWastageInput'), mukpatWt: g('globalMukpatInput'),
+        adjWeight: g('adjWeightInput'), adjAction: g('adjActionSelect'),
+        textile: { stdCons: g('textileStdConsInput'), totalMeters: g('textileTotalMetersInput'), check: g('textileCheckMode') },
+        editingHistoryIndex: typeof editIndex !== 'undefined' ? editIndex : -1,
+        historyCount: historyData.length, rowCount: rows.length,
+        totals: {
+          slips: t('totalSlipsDisplay'), pics: t('totalPicsDisplay'), body: t('totalBodyWtDisplay'),
+          wastage: t('totalWastageDisplay'), weight: t('totalWeightDisplay'),
+          bCons: t('totalBCons'), tCons: t('totalTCons')
+        },
+        rows: rows.slice(0, 60).map((_, i) => A.row(i))
+      };
+    }
+  };
+}
+
+function mount(html) {
+  $('load').hidden = true;
+  frame.hidden = false;
+  $('appBar').hidden = false;
+  frame.onload = () => {
+    try {
+      frame.contentWindow.eval('(' + helpers.toString() + ')()');
+      $('dot').classList.add('ok');
+    } catch (e) {
+      sys('Failed to connect with App: ' + e.message);
+    }
+  };
+  frame.srcdoc = html;
+}
+
+$('pickBtn').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const h = await f.text();
+  await idbSet(h);
+  mount(h);
+  setTab('brain');
+};
+$('swap').onclick = () => {
+  $('cfg').close();
+  frame.hidden = true;
+  $('appBar').hidden = true;
+  appToast.classList.remove('show');
+  frame.srcdoc = '';
+  $('load').hidden = false;
+  $('dot').classList.remove('ok');
+  setTab('app');
+};
+
+/* ---------- Tabs & Settings ---------- */
+function setTab(w) {
+  $('chatPane').classList.toggle('on', w === 'brain');
+  $('appPane').classList.toggle('on', w === 'app');
+  $('tBrain').classList.toggle('on', w === 'brain');
+  $('tApp').classList.toggle('on', w === 'app');
+}
+$('tBrain').onclick = () => setTab('brain');
+$('tApp').onclick = () => setTab('app');
+
+function refreshKbInfo(msg) {
+  $('kbInfo').textContent = (msg ? msg + ' — ' : '') +
+    `Facts: ${Object.keys(KB.mem).length}, Vocabulary groups: ${Object.keys(KB.vocab).length}, Learned words: ${Object.keys(KB.words).length}, Learned commands: ${Object.keys(KB.aliases).length}, Unknown phrases: ${KB.unknown.length}`;
+}
+
+function mergeKnowledgeJson(rawJson) {
+  const k = JSON.parse(rawJson), unk = k.unknown;
+  delete k.unknown;
+  deepMerge(KB, k);
+  if (Array.isArray(unk)) KB.unknown = [...KB.unknown, ...unk].slice(-3000);
+  saveKB();
+  renderChips();
+  refreshKbInfo('Knowledge imported ✓');
+}
+
+$('cfgBtn').onclick = () => {
+  refreshKbInfo();
+  $('cfg').showModal();
+};
+
+/* Import Knowledge (File Picker) */
+$('kbFileImp').onclick = () => $('kbFile').click();
+$('kbFile').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const text = await f.text();
+    mergeKnowledgeJson(text);
+  } catch (_) {
+    refreshKbInfo('Invalid JSON file.');
+  }
+  e.target.value = '';
+};
+
+/* Export Knowledge (Download .json file) */
+$('kbExp').onclick = () => {
+  const exportData = { ...KB };
+  delete exportData.unknown;
+  const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `bd_brain_knowledge_${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  refreshKbInfo('Knowledge exported ✓');
+};
+
+/* Copy Unknown Knowledge (Only unknown phrases) */
+$('kbCopyUnknown').onclick = async () => {
+  if (!KB.unknown.length) {
+    refreshKbInfo('No unknown phrases yet.');
+    return;
+  }
+  const unknownOnly = JSON.stringify(KB.unknown, null, 2);
+  try {
+    await navigator.clipboard.writeText(unknownOnly);
+    refreshKbInfo(`Copied ${KB.unknown.length} unknown phrase(s) ✓`);
+  } catch (_) {
+    prompt('Copy Unknown Knowledge:', unknownOnly);
+  }
+};
+
+$('closeCfg').onclick = () => $('cfg').close();
+$('clr').onclick = () => { msgs.innerHTML = ''; $('cfg').close(); };
+
+/* ---------- Chat UI ---------- */
+function add(cls, text) {
+  const d = document.createElement('div');
+  d.className = 'm ' + cls;
+  d.textContent = text;
+  msgs.appendChild(d);
+  msgs.scrollTop = msgs.scrollHeight;
+  return d;
+}
+const sys = t => add('e', t);
+
+
+/* BRAIN-START */
+/* BD Brain: App-command vocabulary is read from saved knowledge (KB). General skills (memory, calculator, date/time) are built in. */
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function deepMerge(t, s) {
+  for (const k in s) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    const o = x => x && typeof x === 'object' && !Array.isArray(x);
+    if (o(s[k])) deepMerge(t[k] = o(t[k]) ? t[k] : {}, s[k]); else t[k] = s[k];
+  }
+  return t;
+}
+let KB = { mem: {}, words: {}, aliases: {}, unknown: [], vocab: {}, fields: {}, head: {}, nums: {}, rx: {}, yes: {}, no: {}, msgs: {}, help: {}, scripts: {}, chips: [] }, pending = null;
+try { deepMerge(KB, JSON.parse(localStorage.getItem('cb_kb') || '{}')); } catch (_) {}
+const saveKB = () => { try { localStorage.setItem('cb_kb', JSON.stringify(KB)); } catch (_) {} };
+
+const V = k => KB.vocab[k] || '';
+const has = (t, k) => V(k).split(' ').some(x => x && t.includes(x));
+const num = t => { const m = t.match(/\d+(?:\.\d+)?/); return m ? parseFloat(m[0]) : null; };
+const rxs = (k, d = '(?!)') => KB.rx[k] || d;
+const fmt = (s, v = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+const mt = (lang, key, v) => fmt(KB.msgs[lang]?.[key] ?? KB.msgs.en?.[key] ?? DEF[key] ?? key, v);
+
+function detectLang(s) {
+  for (const [lang, src] of Object.entries(KB.scripts)) { try { if (new RegExp(src).test(s)) return lang; } catch (_) {} }
+  return 'en';
+}
+function digitVal(ch) {
+  const cp = ch.codePointAt(0); let s = cp;
+  while (/\p{Nd}/u.test(String.fromCodePoint(s - 1))) s--;
+  return (cp - s) % 10;
+}
+const base = s => String(s)
+  .replace(/\p{Nd}/gu, d => /[0-9]/.test(d) ? d : digitVal(d))
+  .toLowerCase()
+  .replace(/(?![.:=\-_])\p{P}/gu, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+function norm(s) {
+  let t = base(s);
+  for (const [a, b] of Object.entries(KB.words)) if (a) t = t.split(a).join(b);
+  const keys = Object.keys(KB.nums).sort((a, b) => b.length - a.length).map(esc);
+  if (!keys.length) return t;
+  const after = rxs('numAfter', '');
+  return t.replace(new RegExp(`(^|\\s)(${keys.join('|')})(?=\\s|${after ? after + '|' : ''}$)`, 'g'), (_, p, w) => p + KB.nums[w]);
+}
+
+const TXT = ['size', 'color'];
+function pairs(t, defs) {
+  const all = [];
+  Object.entries(defs).forEach(([k, s]) => s.split('|').forEach(x => x && all.push([x, k])));
+  if (!all.length) return {};
+  all.sort((a, b) => b[0].length - a[0].length);
+  const map = Object.fromEntries(all), o = {};
+  const re = new RegExp('(' + all.map(a => esc(a[0])).join('|') + ')\\s*[:=]?\\s*([\\p{L}\\p{M}\\p{N}.-]+)', 'gu');
+  let m;
+  while ((m = re.exec(t))) {
+    const k = map[m[1]];
+    let v = m[2];
+    if (!TXT.includes(k)) {
+      const n = v.match(/\d+(?:\.\d+)?/);
+      if (!n) { re.lastIndex = m.index + m[1].length; continue; }
+      v = n[0];
+    }
+    o[k] = v;
+  }
+  if (defs === KB.fields && rxs('units', '')) {
+    const r2 = new RegExp('(\\d+(?:\\.\\d+)?)\\s*(' + rxs('units') + ')', 'g'), wt = new RegExp(rxs('wtUnit'));
+    let u;
+    while ((u = r2.exec(t))) {
+      const k = wt.test(u[2]) ? 'bodywt' : 'pics';
+      if (!(k in o)) o[k] = u[1];
+    }
+  }
+  return o;
+}
+
+function pick(t, list) {
+  const tt = base(t), toks = n => base(n).split(/[\s\-_]+/).filter(Boolean);
+  const w = {};
+  list.forEach(n => new Set(toks(n)).forEach(x => w[x] = (w[x] || 0) + 1));
+  let best = null, bs = 0;
+  for (const n of list) {
+    if (tt.includes(base(n))) return n;
+    const ks = toks(n);
+    const tot = ks.reduce((a, x) => a + 1 / w[x], 0);
+    const hit = ks.filter(x => tt.includes(x)).reduce((a, x) => a + 1 / w[x], 0);
+    if (tot && hit / tot > bs) { bs = hit / tot; best = n; }
+  }
+  return bs >= 0.5 ? best : null;
+}
+
+const DEF = {
+  needApp: 'App ফাইল লোড নেই। App ট্যাবে ফাইল সিলেক্ট করুন।',
+  unknown: 'এটা এখনো শিখিনি। শেখাতে লিখুন:\nমনে রাখো: প্রশ্ন = উত্তর',
+  yesNo: '{q}\n(হ্যাঁ / না)',
+  greeting: 'আমি BD Brain। শেখালে শিখি, মনে রাখি, হিসাবও করি।\nউদাহরণ: মনে রাখো: রহিম = আমার কাটার\nতারপর শুধু "রহিম" লিখে দেখুন।'
+};
+function bdMath(s) {
+  let e = String(s).replace(/\p{Nd}/gu, d => /[0-9]/.test(d) ? d : digitVal(d))
+    .replace(/যোগ|plus/gi, '+').replace(/বিয়োগ|minus/gi, '-').replace(/গুণ|times/gi, '*').replace(/ভাগ/g, '/')
+    .replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/\^/g, '**').replace(/,/g, '').replace(/\s+/g, '');
+  if (!/^[\d+\-*/().%]+$/.test(e) || !/\d/.test(e) || !/[+\-*/%]/.test(e.replace(/^-/, '')) || /\/\/|\/\*|\*\*\*/.test(e)) return null;
+  try { const r = Function('"use strict";return(' + e + ')')(); return Number.isFinite(r) ? +r.toFixed(6) : null; } catch (_) { return null; }
+}
+function bdExplicit(T) {
+  let m;
+  if ((m = T.match(/^(?:calc|হিসাব|হিসেব|কত|=)\s*[:：]?\s*(.+)$/i))) { const r = bdMath(m[1]); if (r !== null) return '= ' + r; }
+  if ((m = T.match(/^(?:remember|মনে রাখো|মনে রাখ|জেনে রাখো|শিখে রাখো)\s*[:：]?\s*(.+?)(?:\s*=\s*|\s+(?:হলো|হল|মানে|is|means)\s+)(.+)$/i))) {
+    const k = norm(m[1]);
+    if (k.length < 2) return 'কী মনে রাখব বুঝিনি। লিখুন: মনে রাখো: প্রশ্ন = উত্তর';
+    KB.mem[k] = m[2].trim(); saveKB();
+    return '✓ মনে রাখলাম: ' + k + ' = ' + KB.mem[k];
+  }
+  if (/^(?:memory|facts|মেমরি|কি কি জানো|কী কী জানো)\s*$/i.test(T)) {
+    const ks = Object.keys(KB.mem);
+    return ks.length ? ks.length + 'টি শেখা আছে:\n' + ks.join(', ') : 'এখনো কিছু শেখানো হয়নি।';
+  }
+  return null;
+}
+function bdRecall(t, raw) {
+  if (/^(?:time|সময়|কয়টা বাজে|কত বাজে|কটা বাজে)\s*$/.test(t)) return new Date().toLocaleTimeString('bn-BD');
+  if (/^(?:date|today|তারিখ|আজ|আজকের তারিখ)\s*$/.test(t)) return new Date().toLocaleDateString('bn-BD', { dateStyle: 'full' });
+  const r = bdMath(raw); if (r !== null) return '= ' + r;
+  let best = null;
+  for (const k of Object.keys(KB.mem)) if (k && t.includes(k) && (!best || k.length > best.length)) best = k;
+  return best ? KB.mem[best] : null;
+}
+
+async function think(raw) {
+  const T = raw.trim(), lang = detectLang(T);
+  let m;
+  const bx = bdExplicit(T); if (bx) return bx;
+  const rt = (k, tail) => { const p = rxs(k, ''); return p ? T.match(new RegExp(`^(?:${p})${tail}`, 'i')) : null; };
+  if ((m = rt('teachWord', `\\s*[:：]?\\s*(.+?)\\s*(?:${rxs('means')})\\s*(.+)$`))) {
+    if (!base(m[1])) return mt(lang, 'unknown');
+    KB.words[base(m[1])] = base(m[2]); saveKB();
+    return mt(lang, 'learnedWord', { a: m[1], b: m[2] });
+  }
+  if ((m = rt('teachAlias', '\\s*[:：]?\\s*(.+?)\\s*=\\s*(.+)$'))) {
+    if (!base(m[1])) return mt(lang, 'unknown');
+    KB.aliases[base(m[1])] = m[2]; saveKB();
+    return mt(lang, 'learnedAlias', { a: m[1], b: m[2] });
+  }
+  if ((m = rt('forget', '\\s*[:：]?\\s*(.+)$'))) {
+    const k = base(m[1]); delete KB.aliases[k]; delete KB.words[k]; delete KB.mem[k]; delete KB.mem[norm(m[1])]; saveKB();
+    return mt(lang, 'forgot');
+  }
+  const out = [];
+  for (const p of (rxs('split', '') ? T.split(new RegExp(rxs('split'), 'i')) : [T])) {
+    if (p && p.trim()) out.push(await one(p, 0, lang));
+  }
+  return out.join('\n');
+}
+
+async function one(p, d, lang) {
+  if (d > 3) return '';
+  const t = norm(p), W = frame.contentWindow, A = frame.hidden ? null : W?.A, M = (k, v) => mt(lang, k, v);
+  const call = fn => { W.__alerts = []; fn(); return W.__alerts.length ? ' (' + W.__alerts.join(' | ') + ')' : ''; };
+  const rowNo = () => {
+    const R = rxs('row'), N = rxs('no');
+    const r = t.match(new RegExp(`(?:${R})\\s*(?:${N})?\\s*(\\d+)`)) || t.match(new RegExp(`(\\d+)\\s*(?:${N})\\s*(?:${R})`));
+    return r ? +r[1] - 1 : null;
+  };
+  const askYes = (q, f) => { pending = { fn: f, lang, at: Date.now() }; return M('yesNo', { q }); };
+  const unk = () => {
+    if (!KB.unknown.some(u => u.t === p)) { KB.unknown.push({ t: p, at: new Date().toISOString().slice(0, 10) }); KB.unknown = KB.unknown.slice(-3000); saveKB(); }
+    return M('unknown');
+  };
+
+  if (pending) {
+    const pObj = pending; pending = null;
+    const any = o => Object.values(o).some(s => { try { return new RegExp(s, 'i').test(t); } catch (_) { return false; } });
+    if (any(KB.yes) && Date.now() - (pObj.at || 0) < 30000) return pObj.fn();
+    if (any(KB.no)) return M('cancelled');
+  }
+
+  const ak = Object.keys(KB.aliases).filter(k => t.includes(k)).sort((a, b) => b.length - a.length)[0];
+  if (ak) {
+    const r = [];
+    for (const c of KB.aliases[ak].split(';')) r.push(await one(c, d + 1, lang));
+    return r.join('\n');
+  }
+
+  if (has(t, 'help')) return KB.help[lang] || KB.help.en || '';
+  if (!A) return bdRecall(t, p) || unk();
+  if (has(t, 'reset') && has(t, 'all')) return askYes(M('resetAsk'), () => M('resetDone') + call(() => W.resetAllData()));
+  if (has(t, 'clear')) return askYes(M('clearAsk'), () => M('clearDone') + call(() => W.resetCurrentItems()));
+  if (has(t, 'submit')) return M('submitted') + call(() => W.submitToHistory());
+  if (has(t, 'history') && has(t, 'open') && num(t)) {
+    const n = num(t); call(() => W.loadHistoryItem(n - 1));
+    return M('histOpen', { n });
+  }
+  if (has(t, 'history') && has(t, 'histShow')) {
+    const n = num(t) || 5, h = A.history(n);
+    return h.length ? h.map(x => `${x.idx + 1}. ${x.quality} | ${x.cutter || '-'} | ${x.lot || '-'} | ${x.slips} | ${x.weight} kg`).join('\n') : M('histEmpty');
+  }
+  if (has(t, 'export')) { call(() => W.exportData()); return M('exported'); }
+  if (has(t, 'download')) { call(() => W.downloadDocument()); return M('downloaded'); }
+  if (has(t, 'sort')) { call(() => W.sortBySize()); return M('sorted'); }
+  if (has(t, 'zoom') && num(t)) { const n = num(t); W.setZoom(n); return M('zoomed', { n }); }
+
+  const rn = rowNo(), isRow = has(t, 'rowWord');
+  if (isRow && has(t, 'del')) {
+    const i = rn ?? A.rows().length - 1;
+    if (i < 0 || i >= A.rows().length) return M('noRow');
+    return askYes(M('delAsk', { i: i + 1 }), () => { call(() => A.delRow(i)); return M('delDone', { i: i + 1, c: A.rows().length }); });
+  }
+
+  const hp = pairs(t, KB.head), rp = pairs(t, KB.fields), done = [];
+  const adding = isRow && (has(t, 'add') || (num(t) && !Object.keys(rp).length && has(t, 'addNum')));
+  if (adding) {
+    const n = rn === null && !Object.keys(rp).length ? (num(t) || 1) : 1;
+    A.addRows(n);
+    done.push(M('addedRows', { n, tot: A.rows().length }));
+  }
+
+  const rm = rxs('remarks', '') && p.match(new RegExp(`(?:${rxs('remarks')})\\s*[:=]?\\s*(.+)$`, 'i'));
+  if (rm) { A.set('qualityRemarksInput', rm[1].trim()); done.push(M('remarksSet')); }
+  if (!rm && !isRow) {
+    for (const [id, v] of Object.entries(hp)) {
+      try { A.set(id, v); done.push(`${id.replace('Input', '')} = ${v}`); if (id === 'globalWastageInput') delete rp.wastage; }
+      catch (e) { done.push('✗ ' + e.message); }
+    }
+  }
+  if (!rm && Object.keys(rp).length && !(Object.keys(hp).length && !isRow && !Object.keys(rp).filter(k => k !== 'wastage').length)) {
+    const i = rn ?? Math.max(A.rows().length - 1, 0);
+    try {
+      A.setRow(i, rp);
+      done.push(M('rowUpdated', { i: i + 1, info: Object.entries(rp).map(([k, v]) => k + '=' + v).join(', ') }));
+    } catch (e) { done.push('✗ ' + e.message); }
+  }
+  if (done.length) return '✓ ' + done.join('\n✓ ') + '\n' + M('totLine', A.state().totals);
+
+  const st = A.state();
+  const strip = new RegExp(['qualityKw', 'cutterKw', 'lotKw'].flatMap(k => V(k).split(' ')).filter(Boolean).map(esc).join('|') || '(?!)', 'g');
+  for (const [kw, id, list, nm] of [['qualityKw', 'globalQuality', st.qualities, 'Quality'], ['cutterKw', 'cutterSelect', st.cutters, 'Cutter'], ['lotKw', 'lotSelect', st.lots, 'Lot']]) {
+    if (!has(t, kw)) continue;
+    if (has(t, 'listq') && !has(t, 'select')) return `${nm}: ` + (list.join(', ') || M('listEmpty'));
+    const f = pick(t.replace(strip, ' '), list);
+    if (f) { A.set(id, f); return `✓ ${nm} = ${f}\n` + M('totLine', A.state().totals); }
+    if (has(t, 'select2')) return M('notFound', { nm, list: list.join(', ') || M('listEmpty') });
+  }
+
+  if (has(t, 'total')) {
+    const s = st.totals;
+    if (has(t, 'wt')) return M('totWt', s);
+    if (has(t, 'pic')) return M('totPics', s);
+    if (has(t, 'slip')) return M('totSlips', s);
+    if (has(t, 'consw')) return M('totCons', s);
+    if (has(t, 'rowTot')) return M('totRows', { n: st.rowCount });
+    return M('statusFull', { quality: st.quality || '-', cutter: st.cutter || '-', lot: st.lot || '-', rowCount: st.rowCount, line: M('totLine', s) });
+  }
+
+  return bdRecall(t, p) || unk();
+}
+/* BRAIN-END */
+
+async function dispatchCommand(rawText, fromAppTab = false) {
+  const text = rawText.trim();
+  if (!text) return;
+  const lang = detectLang(text);
+  add('u', text);
+  let out;
+  try { out = await think(text); } catch (e) { out = 'Error: ' + e.message; }
+  const reply = out || '…';
+  add('a', reply);
+  if (fromAppTab) showToast(reply);
+}
+
+async function send() {
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = '';
+  inp.style.height = 'auto';
+  await dispatchCommand(text, false);
+}
+
+async function sendApp() {
+  const text = appInp.value.trim();
+  if (!text) return;
+  appInp.value = '';
+  appInp.style.height = 'auto';
+  await dispatchCommand(text, true);
+}
+
+$('send').onclick = send;
+$('appSend').onclick = sendApp;
+
+inp.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && innerWidth > 900) { e.preventDefault(); send(); }
+});
+inp.addEventListener('input', () => {
+  inp.style.height = 'auto';
+  inp.style.height = Math.min(inp.scrollHeight, 110) + 'px';
+});
+
+appInp.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendApp(); }
+});
+appInp.addEventListener('input', () => {
+  appInp.style.height = 'auto';
+  appInp.style.height = Math.min(appInp.scrollHeight, 110) + 'px';
+});
+
+/* ---------- Startup ---------- */
+function renderChips() {
+  const box = $('chips'); box.innerHTML = '';
+  (KB.chips || []).forEach(t => {
+    const b = document.createElement('button');
+    b.textContent = t;
+    b.onclick = () => { inp.value = t; send(); };
+    box.appendChild(b);
+  });
+}
+(async () => {
+  renderChips();
+  const g = mt('en', 'greeting');
+  add('a', g !== 'greeting' ? g : 'Import a knowledge file in Settings (gear icon) to begin.');
+  const h = await idbGet();
+  if (h) mount(h);
+  else setTab('brain');
+})();
+</script>
+</body>
+</html>
